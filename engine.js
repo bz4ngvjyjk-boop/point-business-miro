@@ -8,7 +8,7 @@ import {
   PILOTES, ENJEUX, CARSAT, BLEU, OR, GRIS_FOND, G, G2, G3, ZONE1_TITLE, ZONE2_TITLE, ZONE3_TITLE,
   COLONNES_PRIO, LIBELLE_PRIO, RESSOURCES, HORIZONS, LIVRABLES_PLAN, LIVRABLES_DEVIS, META,
   ZONE4_TITLE, G4, OBJECTIF_TRIM,
-} from './config.js?v=70';
+} from './config.js?v=71';
 
 const board = () => miro.board;
 const enjeu = (code) => ENJEUX.find((e) => e.code === code) || ENJEUX[4];
@@ -450,6 +450,31 @@ async function ecrireRegistre(f1, vivants, dossiers) {
   await Promise.all(exist.filter((x) => x.meta.k >= blocs.length).map((x) => remove(x.item)));
 }
 
+// Mise à jour par lot (validée par Johan) : texte « PBH-MAJ: {"idPastille": {"pilote": "JAN", "enjeu": "S", "supprimer": true}} »
+async function appliquerMaj(snap) {
+  const t = snap.items.find((x) => x.item.type === 'text' && (x.item.content || '').includes('PBH-MAJ'));
+  if (!t) return 0;
+  let table;
+  try { table = JSON.parse(decodeHtml(t.item.content.replace(/<[^>]+>/g, '')).split('PBH-MAJ:')[1].trim()); }
+  catch (e) { console.warn('PBH-MAJ illisible', e); return 0; }
+  let n = 0;
+  for (const [id, v] of Object.entries(table)) {
+    const d = snap.items.find((x) => x.item.id === id && x.meta?.role === 'dossier');
+    if (!d) { console.warn('PBH-MAJ : pastille introuvable', id); continue; }
+    if (v.supprimer) { await remove(d.item); n++; continue; }
+    const m = { ...d.meta, maj: new Date().toISOString() };
+    if (v.pilote !== undefined) m.pilote = v.pilote;
+    if (v.enjeu) m.enjeu = v.enjeu;
+    d.item.style = { ...d.item.style, ...cardStyle(m) };
+    await d.item.sync().catch(() => {});
+    await setMeta(d.item, m);
+    n++;
+  }
+  await board().remove(t.item).catch(() => {});
+  console.log(`PBH-MAJ : ${n} dossier(s) mis à jour`);
+  return n;
+}
+
 // N° d'opportunité par pastille (corrections) : texte « PBH-OPPID: {"idPastille": n°} » — remplace le n° existant.
 async function appliquerOppId(snap) {
   const t = snap.items.find((x) => x.item.type === 'text' && (x.item.content || '').includes('PBH-OPPID'));
@@ -510,6 +535,7 @@ async function layoutInterne({ pilotes = null } = {}) {
   try { if (await appliquerOpp(snap)) snap = await snapshot(); } catch (e) { console.warn('PBH-OPP', e); }
   try { if (await appliquerFusion(snap)) snap = await snapshot(); } catch (e) { console.warn('PBH-FUSION', e); }
   try { if (await appliquerOppId(snap)) snap = await snapshot(); } catch (e) { console.warn('PBH-OPPID', e); }
+  try { if (await appliquerMaj(snap)) { snap = await snapshot(); pilotes = null; } } catch (e) { console.warn('PBH-MAJ', e); }
   try { if (await appliquerAjout(snap, f1)) snap = await snapshot(); } catch (e) { console.warn('PBH-AJOUT', e); }
   let mobiles = 0;
   const BOITE_MOBILE_ACTIVE = false;   // saisie mobile abandonnée (décision 11/10) : code conservé, désactivé
