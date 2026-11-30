@@ -8,7 +8,7 @@ import {
   PILOTES, ENJEUX, CARSAT, BLEU, OR, GRIS_FOND, G, G2, G3, ZONE1_TITLE, ZONE2_TITLE, ZONE3_TITLE,
   COLONNES_PRIO, LIBELLE_PRIO, RESSOURCES, HORIZONS, LIVRABLES_PLAN, LIVRABLES_DEVIS, META,
   ZONE4_TITLE, G4, OBJECTIF_TRIM,
-} from './config.js?v=69';
+} from './config.js?v=70';
 
 const board = () => miro.board;
 const enjeu = (code) => ENJEUX.find((e) => e.code === code) || ENJEUX[4];
@@ -1335,6 +1335,18 @@ async function layoutZone4(snap, f3, vivants, dossiers, H, top1) {
     if (k < 0) continue;
     blocs[k].push({ d, glisse, j: d.meta.jcrm ? jcrm.get(String(d.meta.jcrm)) : null });
   }
+  // mémoire des affaires ciblées (une affaire ciblée puis retirée du board n'est pas « hors chasse ») ;
+  // complétée par un texte ponctuel « PBH-CIBLES: [n°, …] » pour reprendre l'historique
+  const cibles = new Set(((await board().getAppData('chasseVus').catch(() => null)) || []).map(String));
+  const nAvant = cibles.size;
+  dossiers.filter((x) => x.meta.chasse && x.meta.jcrm).forEach((x) => cibles.add(String(x.meta.jcrm)));
+  const tc = snap.items.find((x) => x.item.type === 'text' && (x.item.content || '').includes('PBH-CIBLES'));
+  if (tc) {
+    try { JSON.parse(decodeHtml(tc.item.content.replace(/<[^>]+>/g, '')).split('PBH-CIBLES:')[1].trim()).forEach((i) => cibles.add(String(i))); }
+    catch (e) { console.warn('PBH-CIBLES illisible', e); }
+    await board().remove(tc.item).catch(() => {});
+  }
+  if (cibles.size !== nAvant) await board().setAppData('chasseVus', [...cibles]).catch((e) => console.warn('chasseVus', e));
   // signatures du trimestre non ciblées : ajoutées au bloc de leur trimestre, mention « hors chasse »
   const dejaVus = new Set(blocs.flat().map((c) => String(c.d.meta.jcrm || '')));
   for (const h of hors) {
@@ -1343,7 +1355,7 @@ async function layoutZone4(snap, f3, vivants, dossiers, H, top1) {
     if (k < 0) continue;
     const reel = dossiers.find((x) => String(x.meta.jcrm || '') === h.id);
     const d = reel || { item: { id: `h${h.id}` }, meta: { titre: h.nom, pilote: h.pilote, jcrm: h.id } };
-    blocs[k].push({ d, hors: true, sansFiche: !reel, j: { montant: h.montant, statut: 'G', signeLe: h.signeLe } });
+    blocs[k].push({ d, hors: !cibles.has(h.id), sansFiche: !reel, j: { montant: h.montant, statut: 'G', signeLe: h.signeLe } });
     dejaVus.add(h.id);
   }
   blocs.forEach((b) => b.sort((a, c) => (c.j?.montant || 0) - (a.j?.montant || 0)));
