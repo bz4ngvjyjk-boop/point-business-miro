@@ -8,7 +8,7 @@ import {
   PILOTES, ENJEUX, CARSAT, BLEU, OR, GRIS_FOND, G, G2, G3, ZONE1_TITLE, ZONE2_TITLE, ZONE3_TITLE,
   COLONNES_PRIO, LIBELLE_PRIO, RESSOURCES, HORIZONS, LIVRABLES_PLAN, LIVRABLES_DEVIS, META,
   ZONE4_TITLE, G4, OBJECTIF_TRIM,
-} from './config.js?v=71';
+} from './config.js?v=72';
 
 const board = () => miro.board;
 const enjeu = (code) => ENJEUX.find((e) => e.code === code) || ENJEUX[4];
@@ -450,7 +450,7 @@ async function ecrireRegistre(f1, vivants, dossiers) {
   await Promise.all(exist.filter((x) => x.meta.k >= blocs.length).map((x) => remove(x.item)));
 }
 
-// Mise à jour par lot (validée par Johan) : texte « PBH-MAJ: {"idPastille": {"pilote": "JAN", "enjeu": "S", "supprimer": true}} »
+// Mise à jour par lot (validée par Johan) : texte « PBH-MAJ: {"idPastille": {"pilote": "JAN", "enjeu": "S", "titre": "…", "chasse": true|false, "q": "T1 2027", "supprimer": true}} »
 async function appliquerMaj(snap) {
   const t = snap.items.find((x) => x.item.type === 'text' && (x.item.content || '').includes('PBH-MAJ'));
   if (!t) return 0;
@@ -465,6 +465,9 @@ async function appliquerMaj(snap) {
     const m = { ...d.meta, maj: new Date().toISOString() };
     if (v.pilote !== undefined) m.pilote = v.pilote;
     if (v.enjeu) m.enjeu = v.enjeu;
+    if (v.titre) { m.titre = v.titre; d.item.content = contenu(m); }
+    if (v.chasse === false) { m.chasse = false; m.chasseTrim = null; m.chasseLe = null; }
+    if (v.chasse === true) { m.chasse = true; m.chasseTrim = v.q || m.chasseTrim || trimestreDe(); m.chasseLe = m.chasseLe || new Date().toISOString().slice(0, 10); }
     d.item.style = { ...d.item.style, ...cardStyle(m) };
     await d.item.sync().catch(() => {});
     await setMeta(d.item, m);
